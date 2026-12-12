@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Büyük ya da Küçük - Online Multiplayer</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { margin: 0; background: #0b0f19; color: #f1f5f9; display: flex; flex-direction: column; align-items: center; padding: 16px; min-height: 100vh; }
+  .box { background: #151c2c; border: 1px solid #2a3650; border-radius: 14px; padding: 20px; width: 100%; max-width: 600px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  .menu { display: flex; flex-direction: column; gap: 14px; text-align: center; }
+  .top { display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 1.15rem; }
+  .tag { background: #0284c7; padding: 5px 14px; border-radius: 20px; font-size: 0.9rem; }
+  .arena { display: flex; justify-content: center; gap: 30px; margin: 22px 0; }
+  .card { width: 115px; height: 155px; border-radius: 12px; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 2.7rem; font-weight: 800; border: 3px solid #475569; background: #0f172a; transition: all 0.25s; }
+  .card small { font-size: 0.75rem; color: #94a3b8; margin-bottom: 8px; letter-spacing: 0.5px; }
+  .dealer { border-color: #eab308; color: #facc15; }
+  .secret { background: #1e3a8a; border-color: #3b82f6; color: #93c5fd; }
+  .revealed { background: #f8fafc; border-color: #22c55e; color: #0f172a; }
+  .msg { text-align: center; font-size: 1.05rem; font-weight: 600; color: #38bdf8; min-height: 30px; margin-bottom: 16px; line-height: 1.4; }
+  .hand { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .cbtn { width: 46px; height: 64px; border-radius: 8px; border: 2px solid #94a3b8; background: #f8fafc; color: #0f172a; font-size: 1.2rem; font-weight: bold; cursor: pointer; transition: 0.15s; }
+  .cbtn:hover:not(:disabled) { transform: translateY(-4px); background: #bae6fd; border-color: #0284c7; }
+  .cbtn:disabled { opacity: 0.2; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  input { padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 1rem; text-align: center; }
+  button.btn { padding: 11px 18px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; font-size: 0.95rem; color: #fff; transition: 0.15s; }
+  button.btn:hover:not(:disabled) { filter: brightness(1.1); }
+  button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .b-big { background: #16a34a; }
+  .b-small { background: #dc2626; }
+  .b-all { background: #d97706; }
+  .b-next { background: #2563eb; width: 100%; font-size: 1.05rem; }
+  .b-match { background: #9333ea; width: 100%; font-size: 1.05rem; }
+  .b-rst { background: #475569; }
+  .info { font-size: 0.85rem; color: #94a3b8; margin-top: 16px; padding-top: 12px; border-top: 1px solid #2a3650; line-height: 1.7; }
+  .room-box { background: #0f172a; border: 1px dashed #3b82f6; border-radius: 10px; padding: 14px; }
+  .room-code { font-size: 1.6rem; font-weight: 800; color: #facc15; letter-spacing: 3px; margin: 6px 0; user-select: all; }
+  .section-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<div class="box menu" id="menuBox">
+  <h2 style="margin:0;color:#38bdf8;font-size:1.6rem;">Büyük ya da Küçük</h2>
+  <p style="margin:0;color:#94a3b8;font-size:0.9rem;">Online Çok Oyunculu & Bot Modu</p>
+
+  <div class="section-title">Online Oyna (İnternet Üzerinden)</div>
+  <button class="btn b-match" id="matchBtn" onclick="quickMatch()">Hızlı Eşleşme (Rastgele Rakip Ara)</button>
+
+  <div class="row">
+    <button class="btn b-big" style="flex:1;" onclick="createPrivateRoom()">Özel Oda Kur</button>
+    <input type="text" id="joinInput" placeholder="Oda Kodu" maxlength="6" style="width:130px;text-transform:uppercase;">
+    <button class="btn b-all" onclick="joinPrivateRoom()">Katıl</button>
+  </div>
+
+  <div id="lobbyBox" class="room-box" style="display:none;">
+    <div id="lobbyTitle" style="font-size:0.95rem;color:#38bdf8;font-weight:bold;">Bağlantı kuruluyor...</div>
+    <div id="codeDisplay" class="room-code" style="display:none;"></div>
+    <div id="lobbySub" style="font-size:0.85rem;color:#94a3b8;"></div>
+    <button class="btn b-rst" style="margin-top:10px;padding:6px 14px;font-size:0.8rem;" onclick="cancelLobby()">İptal Et</button>
+  </div>
+
+  <div id="netStatus" style="font-size:0.85rem;color:#f87171;"></div>
+
+  <hr style="width:100%;border:0;border-top:1px solid #2a3650;margin:4px 0;">
+  <button class="btn b-next" onclick="startBot()">Bota Karşı Oyna (Çevrimdışı)</button>
+</div>
+
+<div class="box" id="gameBox" style="display:none">
+  <div class="top">
+    <div>Sen: <span id="pC" style="color:#4ade80">10</span> Fiş</div>
+    <div class="tag" id="rTag">1 / 18. Tur</div>
+    <div>Rakip: <span id="aC" style="color:#f87171">10</span> Fiş</div>
+  </div>
+
+  <div class="arena">
+    <div class="card dealer"><small>DAĞITICI</small><div id="dCard">-</div></div>
+    <div class="card secret" id="sBox"><small id="sLbl">KAPALI KART</small><div id="sCard">?</div></div>
+  </div>
+
+  <div class="msg" id="msg"></div>
+
+  <div id="areaCard" style="display:none">
+    <div class="hand" id="handBox"></div>
+  </div>
+
+  <div id="areaBet" style="display:none">
+    <div class="row">
+      <input type="number" id="betVal" min="0" value="1" style="width:85px">
+      <button class="btn b-all" onclick="document.getElementById('betVal').value=pC">All-in</button>
+      <button class="btn b-big" onclick="submitBet('BIG')">BÜYÜK</button>
+      <button class="btn b-small" onclick="submitBet('SMALL')">KÜÇÜK</button>
+    </div>
+  </div>
+
+  <div id="areaNext" style="display:none">
+    <button class="btn b-next" id="nextBtn" onclick="requestNext()">Sonraki Tura Geç</button>
+  </div>
+
+  <div class="info">
+    <div>Senin Deste Kalan: <b id="pD"></b></div>
+    <div>Rakip Deste Kalan: <b id="aD"></b></div>
+    <div>Rakip Elindeki Kartlar: <b id="aH"></b></div>
+    <div style="margin-top:10px;text-align:right">
+      <button class="btn b-rst" style="padding:6px 12px;font-size:0.8rem" onclick="leaveGame()">Ana Menü</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let mode = "bot";
+let isHost = true;
+let peer = null;
+let conn = null;
+let r, pC, aC, pH, aH, pD, aD, dCard;
+let myPlayedCard = null;
+let oppPlayedCard = null;
+let myBetData = null;
+let oppBetData = null;
+let readyNext = false;
+let oppReadyNext = false;
+
+const $ = id => document.getElementById(id);
+
+function popRand(arr) {
+  return arr.splice(Math.floor(Math.random() * arr.length), 1).pop();
+}
+
+function cleanupPeer() {
+  if (conn) { try { conn.close(); } catch(e) {} conn = null; }
+  if (peer) { try { peer.destroy(); } catch(e) {} peer = null; }
+}
+
+function cancelLobby() {
+  cleanupPeer();
+  $("lobbyBox").style.display = "none";
+  $("codeDisplay").style.display = "none";
+  $("netStatus").textContent = "";
+}
+
+function leaveGame() {
+  cleanupPeer();
+  $("gameBox").style.display = "none";
+  $("lobbyBox").style.display = "none";
+  $("menuBox").style.display = "flex";
+}
+
+function checkPeerLib() {
+  if (typeof Peer === "undefined") {
+    $("netStatus").textContent = "Online bağlantı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.";
+    return false;
+  }
+  return true;
+}
+
+function quickMatch() {
+  if (!checkPeerLib()) return;
+  cleanupPeer();
+  $("netStatus").textContent = "";
+  $("lobbyBox").style.display = "block";
+  $("codeDisplay").style.display = "none";
+  $("lobbyTitle").textContent = "Hızlı Eşleşme Aranıyor...";
+  $("lobbySub").textContent = "Açık lobiler taranıyor, lütfen bekleyin...";
+
+  const slots = ["BK-LOBBY-1", "BK-LOBBY-2", "BK-LOBBY-3"];
+  let idx = 0;
+
+  function trySlot() {
+    if (idx >= slots.length) {
+      $("lobbyTitle").textContent = "Yeni Eşleşme Lobisi Açıldı";
+      $("lobbySub").textContent = "Diğer oyuncular 'Hızlı Eşleşme' bastığında otomatik bağlanacak...";
+      hostOnId("BK-LOBBY-1");
+      return;
+    }
+    const targetId = slots[idx];
+    const tempPeer = new Peer();
+    tempPeer.on("open", () => {
+      const testConn = tempPeer.connect(targetId, { reliable: true });
+      let connected = false;
+      const timer = setTimeout(() => {
+        if (!connected) {
+          try { testConn.close(); tempPeer.destroy(); } catch(e) {}
+          idx++;
+          trySlot();
+        }
+      }, 1800);
+
+      testConn.on("open", () => {
+        connected = true;
+        clearTimeout(timer);
+        peer = tempPeer;
+        conn = testConn;
+        mode = "online";
+        isHost = false;
+        setupConn();
+        startOnlineMatch();
+      });
+    });
+    tempPeer.on("error", () => {
+      try { tempPeer.destroy(); } catch(e) {}
+      idx++;
+      trySlot();
+    });
+  }
+
+  trySlot();
+}
+
+function hostOnId(fullId, displayCode = null) {
+  cleanupPeer();
+  peer = new Peer(fullId);
+  peer.on("open", () => {
+    if (displayCode) {
+      $("lobbyTitle").textContent = "Özel Oda Hazır!";
+      $("codeDisplay").style.display = "inline-block";
+      $("codeDisplay").textContent = displayCode;
+      $("lobbySub").textContent = "Bu kodu arkadaşına gönder. Bağlandığı an maç başlar.";
+    }
+  });
+  peer.on("connection", c => {
+    if (conn) { c.close(); return; }
+    conn = c;
+    mode = "online";
+    isHost = true;
+    setupConn();
+    conn.on("open", () => {
+      startOnlineMatch();
+    });
+  });
+  peer.on("error", err => {
+    if (err.type === "unavailable-id" && !displayCode) {
+      hostOnId("BK-LOBBY-" + Math.floor(Math.random() * 90 + 10));
+    } else {
+      $("netStatus").textContent = "Oda hatası: " + err.type;
+      $("lobbyBox").style.display = "none";
+    }
+  });
+}
+
+function createPrivateRoom() {
+  if (!checkPeerLib()) return;
+  $("netStatus").textContent = "";
+  $("lobbyBox").style.display = "block";
+  $("codeDisplay").style.display = "none";
+  $("lobbyTitle").textContent = "Oda oluşturuluyor...";
+  $("lobbySub").textContent = "";
+  const code = Math.random().toString(36).substring(2, 7).toUpperCase();
+  hostOnId("BK-PRIV-" + code, code);
+}
+
+function joinPrivateRoom() {
+  if (!checkPeerLib()) return;
+  const code = $("joinInput").value.trim().toUpperCase();
+  if (!code) {
+    $("netStatus").textContent = "Lütfen geçerli bir oda kodu girin.";
+    return;
+  }
+  cleanupPeer();
+  $("netStatus").textContent = "";
+  $("lobbyBox").style.display = "block";
+  $("codeDisplay").style.display = "none";
+  $("lobbyTitle").textContent = code + " Odasına Bağlanılıyor...";
+  $("lobbySub").textContent = "Lütfen bekleyin...";
+
+  peer = new Peer();
+  peer.on("open", () => {
+    conn = peer.connect("BK-PRIV-" + code, { reliable: true });
+    const timeout = setTimeout(() => {
+      if (!conn || !conn.open) {
+        cancelLobby();
+        $("netStatus").textContent = "Oda bulunamadı veya oda sahibi çevrimdışı.";
+      }
+    }, 5000);
+
+    conn.on("open", () => {
+      clearTimeout(timeout);
+      mode = "online";
+      isHost = false;
+      setupConn();
+      startOnlineMatch();
+    });
+  });
+  peer.on("error", () => {
+    cancelLobby();
+    $("netStatus").textContent = "Bağlantı hatası oluştu.";
+  });
+}
+
+function setupConn() {
+  conn.on("data", d => {
+    if (d.type === "TURN_START") {
+      r = d.r;
+      dCard = d.dCard;
+      pD = d.guestDeck;
+      aD = d.hostDeck;
+      beginRoundUI();
+    } else if (d.type === "CARD_SELECTED") {
+      oppPlayedCard = d.card;
+      if (isMyComp()) checkResolve();
+      else $("msg").textContent = "Rakip kapalı kartını koydu! Büyük mü Küçük mü?";
+    } else if (d.type === "BET_PLACED") {
+      oppBetData = d.bet;
+      checkResolve();
+    } else if (d.type === "NEXT_READY") {
+      oppReadyNext = true;
+      if (readyNext && isHost) {
+        r++;
+        setupTurn();
+      }
+    }
+  });
+
+  conn.on("close", () => {
+    $("msg").textContent = "Rakibin bağlantısı koptu!";
+    showArea("none");
+  });
+}
+
+function startOnlineMatch() {
+  initVars();
+  $("lobbyBox").style.display = "none";
+  $("menuBox").style.display = "none";
+  $("gameBox").style.display = "block";
+  if (isHost) setupTurn();
+}
+
+function startBot() {
+  cleanupPeer();
+  mode = "bot";
+  isHost = true;
+  initVars();
+  $("menuBox").style.display = "none";
+  $("gameBox").style.display = "block";
+  setupTurn();
+}
+
+function initVars() {
+  r = 1;
+  pC = 10;
+  aC = 10;
+  pH = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  aH = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  pD = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  aD = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+}
+
+function isMyComp() {
+  return isHost ? (r % 2 === 1) : (r % 2 === 0);
+}
+
+function setupTurn() {
+  if (r > 18) {
+    if (mode === "online" && isHost && conn && conn.open) {
+      conn.send({ type: "TURN_START", r: 19, dCard: 0, guestDeck: pD, hostDeck: aD });
+    }
+    beginRoundUI();
+    return;
+  }
+  if (isHost) {
+    dCard = (r % 2 === 1) ? popRand(pD) : popRand(aD);
+    if (mode === "online" && conn && conn.open) {
+      conn.send({ type: "TURN_START", r: r, dCard: dCard, guestDeck: aD, hostDeck: pD });
+    }
+    beginRoundUI();
+  }
+}
+
+function beginRoundUI() {
+  myPlayedCard = null;
+  oppPlayedCard = null;
+  myBetData = null;
+  oppBetData = null;
+  readyNext = false;
+  oppReadyNext = false;
+
+  if (r > 18) {
+    showArea("none");
+    $("rTag").textContent = "MAÇ BİTTİ";
+    if (pC > aC) $("msg").textContent = `TEBRİKLER! ${pC} - ${aC} SKORLA KAZANDIN!`;
+    else if (aC > pC) $("msg").textContent = `RAKİP ${aC} - ${pC} SKORLA KAZANDI!`;
+    else $("msg").textContent = `BERABERE! (${pC} - ${aC})`;
+    refresh();
+    return;
+  }
+
+  $("sBox").className = "card secret";
+  $("sCard").textContent = "?";
+  $("rTag").textContent = `${r} / 18. Tur`;
+  $("dCard").textContent = dCard;
+
+  if (isMyComp()) {
+    $("sLbl").textContent = "SENİN KARTIN";
+    $("msg").textContent = "Sen YARIŞMACISIN: Elinden bir kart seç!";
+    showArea("areaCard");
+    if (mode === "bot") {
+      const cw = pH.some(x => x > dCard);
+      const cl = pH.some(x => x < dCard);
+      const dir = !cw ? "SMALL" : (!cl ? "BIG" : (dCard >= 5 ? "SMALL" : "BIG"));
+      const amt = aC <= 0 ? 0 : ((!cw || !cl) ? aC : Math.min(aC, Math.max(1, Math.floor(aC * 0.25))));
+      oppBetData = { amount: amt, dir: dir };
+    }
+  } else {
+    $("sLbl").textContent = "RAKİP KARTI";
+    const bv = $("betVal");
+    bv.max = pC;
+    bv.value = Math.min(2, pC);
+    showArea("areaBet");
+    if (mode === "bot") {
+      const hi = aH.filter(x => x > dCard);
+      const lo = aH.filter(x => x <= dCard);
+      oppPlayedCard = (hi.length && (dCard <= 4 || Math.random() < 0.55))
+        ? hi[Math.floor(Math.random() * hi.length)]
+        : (lo.length ? lo[Math.floor(Math.random() * lo.length)] : aH[0]);
+      $("msg").textContent = "Sen BAHİSÇİSİN: Rakip kartını koydu, bahsini yap!";
+    } else {
+      $("msg").textContent = "Sen BAHİSÇİSİN: Rakibin kart seçmesi bekleniyor...";
+    }
+  }
+  refresh();
+}
+
+function playCard(c) {
+  myPlayedCard = c;
+  showArea("none");
+  $("msg").textContent = "Kartını kapalı koydun, rakibin bahsi bekleniyor...";
+  if (mode === "online" && conn && conn.open) {
+    conn.send({ type: "CARD_SELECTED", card: c });
+  }
+  checkResolve();
+}
+
+function submitBet(dir) {
+  if (mode === "online" && oppPlayedCard === null) {
+    $("msg").textContent = "Önce rakibin kartını koymasını bekle!";
+    return;
+  }
+  const amount = Math.max(0, Math.min(pC, parseInt($("betVal").value) || 0));
+  myBetData = { amount: amount, dir: dir };
+  showArea("none");
+  if (mode === "online" && conn && conn.open) {
+    conn.send({ type: "BET_PLACED", bet: myBetData });
+  }
+  checkResolve();
+}
+
+function checkResolve() {
+  if (isMyComp() && myPlayedCard !== null && oppBetData !== null) {
+    pH.splice(pH.indexOf(myPlayedCard), 1);
+    reveal(myPlayedCard, "SENİN KARTIN");
+    const gain = myPlayedCard > dCard ? myPlayedCard - dCard : 0;
+    pC += gain;
+    let bTxt = "Rakip pas geçti.";
+    if (oppBetData.amount > 0) {
+      if (myPlayedCard === dCard) {
+        bTxt = `Rakip ${oppBetData.amount} fiş ${oppBetData.dir} oynadı (Eşitlik: İade).`;
+      } else if ((oppBetData.dir === "BIG" && myPlayedCard > dCard) || (oppBetData.dir === "SMALL" && myPlayedCard < dCard)) {
+        aC += oppBetData.amount;
+        bTxt = `Rakip ${oppBetData.amount} fiş ${oppBetData.dir} BİLDİ (+${oppBetData.amount}).`;
+      } else {
+        aC -= oppBetData.amount;
+        bTxt = `Rakip ${oppBetData.amount} fiş ${oppBetData.dir} BİLEMEDİ (-${oppBetData.amount}).`;
+      }
+    }
+    $("msg").textContent = `Kartın ${myPlayedCard} (+${gain} fiş). ${bTxt}`;
+    $("nextBtn").textContent = "Sonraki Tura Geç";
+    showArea("areaNext");
+    refresh();
+  } else if (!isMyComp() && oppPlayedCard !== null && myBetData !== null) {
+    aH.splice(aH.indexOf(oppPlayedCard), 1);
+    reveal(oppPlayedCard, "RAKİP KARTI");
+    const gain = oppPlayedCard > dCard ? oppPlayedCard - dCard : 0;
+    aC += gain;
+    let bTxt = "Pas geçtin.";
+    if (myBetData.amount > 0) {
+      if (oppPlayedCard === dCard) {
+        bTxt = `${myBetData.amount} fiş ${myBetData.dir} oynadın (Eşitlik: İade).`;
+      } else if ((myBetData.dir === "BIG" && oppPlayedCard > dCard) || (myBetData.dir === "SMALL" && oppPlayedCard < dCard)) {
+        pC += myBetData.amount;
+        bTxt = `${myBetData.amount} fiş ${myBetData.dir} BİLDİN (+${myBetData.amount})!`;
+      } else {
+        pC -= myBetData.amount;
+        bTxt = `${myBetData.amount} fiş ${myBetData.dir} BİLEMEDİN (-${myBetData.amount}).`;
+      }
+    }
+    $("msg").textContent = `Rakip ${oppPlayedCard} açtı (+${gain} fiş). ${bTxt}`;
+    $("nextBtn").textContent = "Sonraki Tura Geç";
+    showArea("areaNext");
+    refresh();
+  }
+}
+
+function requestNext() {
+  if (mode === "bot") {
+    r++;
+    setupTurn();
+    return;
+  }
+  readyNext = true;
+  $("nextBtn").textContent = "Rakibin onaylaması bekleniyor...";
+  if (conn && conn.open) {
+    conn.send({ type: "NEXT_READY" });
+  }
+  if (oppReadyNext && isHost) {
+    r++;
+    setupTurn();
+  }
+}
+
+function reveal(val, lbl) {
+  $("sBox").className = "card revealed";
+  $("sLbl").textContent = lbl;
+  $("sCard").textContent = val;
+}
+
+function showArea(id) {
+  ["areaCard", "areaBet", "areaNext"].forEach(x => {
+    $(x).style.display = (x === id ? "block" : "none");
+  });
+}
+
+function refresh() {
+  $("pC").textContent = pC;
+  $("aC").textContent = aC;
+  $("pD").textContent = pD.join(", ") || "Bitti";
+  $("aD").textContent = aD.join(", ") || "Bitti";
+  $("aH").textContent = aH.join(", ");
+
+  const hb = $("handBox");
+  hb.innerHTML = "";
+  for (let i = 0; i <= 10; i++) {
+    const b = document.createElement("button");
+    b.className = "cbtn";
+    b.textContent = i;
+    b.disabled = !pH.includes(i);
+    b.onclick = () => playCard(i);
+    hb.appendChild(b);
+  }
+}
+</script>
+</body>
+</html>
